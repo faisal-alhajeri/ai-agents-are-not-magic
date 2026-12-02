@@ -18,11 +18,11 @@ def main() -> None:
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise SystemExit(
-            "Set OPENROUTER_API_KEY in demos/03_simple_with_advanced_websearch/.env."
+            "Set OPENROUTER_API_KEY in demos/03_using_mcp/.env."
         )
     if not os.environ.get("FIRECRAWL_API_KEY"):
         raise SystemExit(
-            "Set FIRECRAWL_API_KEY in demos/03_simple_with_advanced_websearch/.env."
+            "Set FIRECRAWL_API_KEY in demos/03_using_mcp/.env."
         )
     if not shutil.which("npx"):
         raise SystemExit("Install Node.js and npm to run the Firecrawl MCP server with npx.")
