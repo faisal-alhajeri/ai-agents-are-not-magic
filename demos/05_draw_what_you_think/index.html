@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draw what you think · Agent lab</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <header><div><p class="eyebrow">Agent lab / 05 · Creative tool use</p><h1>Draw what you think<span>.</span></h1></div><p class="intro">A scene in your words.<br>Circles, rectangles, and an agent connecting the dots.</p></header>
+    <details id="connection" open>
+      <summary>Connect to OpenRouter</summary>
+      <div class="settings">
+        <label>API key <input id="api-key" type="password" autocomplete="off" placeholder="sk-or-…" spellcheck="false"></label>
+        <label>Model ID <input id="model-id" value="openai/gpt-6-luna" spellcheck="false"></label>
+        <p>Local demo only. The key is saved unencrypted in this browser’s localStorage and sent only to OpenRouter. Scripts on this origin can read it. Clear the API key field to remove the saved key. Use a model that supports tools. Requests may incur charges; Stop cannot undo a billed request.</p>
+      </div>
+    </details>
+    <form id="prompt-form">
+      <label for="prompt">What should we draw or change?</label>
+      <div class="composer"><textarea id="prompt" rows="2" required placeholder="Draw a red car on a road, with the sun above it."></textarea><button id="draw" type="submit">Draw it ↗</button></div>
+      <div class="actions"><button id="stop" type="button" disabled>Stop</button><button id="new" type="button">New drawing</button><span>Try a follow-up: “Make the wheels bigger.”</span></div>
+    </form>
+    <p id="status" role="status">Connect a model, describe a scene, and watch the tools build it.</p>
+    <div id="anatomy"></div>
+    <section class="conversation" aria-labelledby="conversation-title"><h2 id="conversation-title">Drawing conversation</h2><ol id="conversation"></ol></section>
+  </main>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
