@@ -21,7 +21,7 @@
     "build": "node build.mjs && tsc --emitDeclarationOnly",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && playwright test",
-    "dev": "npm run build && python3 -m http.server 4173 --bind 127.0.0.1 --directory ../..",
+    "dev": "npm run build && python3 -m http.server 4173 --bind 127.0.0.1",
     "prepack": "npm run build"
   },
   "devDependencies": {

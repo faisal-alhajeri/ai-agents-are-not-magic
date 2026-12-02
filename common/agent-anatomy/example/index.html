@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent anatomy · Interactive example</title>
+  <style>
+    body { margin: 0; padding: 40px 24px; background: #e8eef6; color: #172b46; font: 15px/1.6 system-ui, sans-serif; }
+    main { max-width: 1200px; margin: auto; }
+    h1 { font: 600 36px 'Trebuchet MS', sans-serif; letter-spacing: -1px; margin: 0; }
+    .intro { color: #62748c; margin: 8px 0 24px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    button { background: white; color: #172b46; border: 1px solid #bacadd; padding: 10px 16px; border-radius: 8px; font: inherit; cursor: pointer; }
+    button:hover { background: #f1f5fa; }
+    button:focus-visible { outline: 3px solid #365fce; outline-offset: 3px; }
+    .world { display: flex; min-height: 380px; height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: 24px; }
+    .track { display: grid; grid-template-columns: repeat(5, 42px); gap: 6px; }
+    .cell { display: grid; place-items: center; height: 42px; background: #edf2f8; border: 1px solid #d8e2ef; border-radius: 8px; font-size: 20px; }
+    .cell[data-player="true"] { background: #dce8ff; border-color: #365fce; }
+    .hint { color: #62748c; text-align: center; max-width: 300px; font-size: 13px; }
+    code { font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>See the agent at work.</h1>
+    <p class="intro">One model, one agent, a set of tools. Each panel lights up when its part is active.</p>
+    <div class="controls">
+      <button id="think">Think</button>
+      <button id="answer">Show response</button>
+      <button id="move">Call move →</button>
+      <button id="reset">Reset</button>
+    </div>
+    <div id="anatomy"></div>
+    <p class="hint" style="max-width:none">This example simulates activity. Connect your own agent through the library API.</p>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

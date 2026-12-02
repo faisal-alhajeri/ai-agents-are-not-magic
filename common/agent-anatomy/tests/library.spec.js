@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/demos/06_agent_anatomy/');
+  await page.goto('/example/');
 });
 
 test('example shows panels, thinking, response and tool activity', async ({ page }) => {
@@ -26,7 +26,7 @@ test('keyboard toggles remove tools from availability and retain focus', async (
 
 test('public API supports lifecycle, snapshots, validation and safe text', async ({ page }) => {
   const result = await page.evaluate(async () => {
-    const { createAgentAnatomy } = await import('/common/agent-anatomy/dist/index.js');
+    const { createAgentAnatomy } = await import('/dist/index.js');
     const host = document.createElement('div');
     document.body.append(host);
     const events = [];
@@ -61,7 +61,7 @@ test('public API supports lifecycle, snapshots, validation and safe text', async
 });
 
 test('browser script exposes the same API and instances stay isolated', async ({ page }) => {
-  await page.addScriptTag({ url: '/common/agent-anatomy/dist/agent-anatomy.global.js' });
+  await page.addScriptTag({ url: '/dist/agent-anatomy.global.js' });
   expect(await page.evaluate(() => {
     const a = window.AgentAnatomy.createAgentAnatomy(document.body);
     const b = window.AgentAnatomy.createAgentAnatomy(document.body);
