@@ -15,7 +15,9 @@ what we want is ui that has 4 parts
 3- the tools panel it should glow the currently used tool, user can from there activate and deactivate tools (will not be given to the agent)
 4- the playground tool, user can put here any thing he want to show 
 
-code should be in common dir 
+code should be in the common dir 
+
+the library should be in js that loads into an element and exposes a way to add tools 
 
 simple usage: 
 agent that solve maze problem 
