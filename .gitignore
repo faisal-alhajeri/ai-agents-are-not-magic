@@ -5,3 +5,5 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+demos/04_simple_rag/conversations/
+demos/04.1_embed_rag/memory.lancedb/
