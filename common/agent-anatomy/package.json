@@ -1,0 +1,32 @@
+{
+  "name": "@agent-demo/agent-anatomy",
+  "version": "0.1.0",
+  "description": "A framework-free UI for visualizing LLM, agent, and tool activity.",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./browser": "./dist/agent-anatomy.global.js"
+  },
+  "scripts": {
+    "build": "node build.mjs && tsc --emitDeclarationOnly",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && playwright test",
+    "dev": "npm run build && python3 -m http.server 4173 --bind 127.0.0.1 --directory ../..",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}
