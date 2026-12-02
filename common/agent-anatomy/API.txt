@@ -1,0 +1,65 @@
+Agent Anatomy — public API
+
+createAgentAnatomy(target, options)
+  Mounts the UI and creates an agent runtime.
+  Required options: models, a non-empty list of model adapters with unique IDs.
+  Optional: defaultModel, instructions, maxTurns (default 20), tools, playground.
+
+Model adapter
+  { id, name, generate(request): Promise<{ text, toolCalls? }> }
+  request: { messages, tools, signal, onText }
+  messages contain system/user text, assistant text/tool calls, and tool results.
+  tools contain only enabled tool definitions: id, name, description, parameters.
+  Call onText(chunk) to stream plain text. Return the complete text in the result.
+  Tool calls use { id, toolId, input }; call IDs should be unique within a run.
+  Adapters translate this protocol to a provider or your server endpoint.
+  Keep credentials on your server, not in browser configuration.
+  The library owns thinking, responses, execution, and UI synchronization.
+
+Tool definition
+  { id, name, description?, parameters, enabled?, execute(input, { signal }) }
+  parameters is a JSON Schema object. execute returns a JSON value or a Promise.
+  Tools default to enabled. IDs must be unique; IDs and names must not be blank.
+  Validate tool inputs inside execute before changing the environment.
+  Honor signal to stop pending tool operations when a run is cancelled.
+
+run(input): Promise<string>
+  Starts a fresh conversation and runs model/tool turns until a final response.
+  Executes tool calls sequentially and sends results back to the model.
+  Disabled/unknown tools never execute. Tool failures are returned to the model.
+  Rejects on provider failure, cancellation, concurrent runs, or the turn limit.
+
+stop(): void
+  Aborts the current run. Await its rejection before starting another run/reset.
+  Cannot undo tool side effects. Tool/model adapters should honor AbortSignal.
+
+setModel(id): void / getModel(): string
+  Selects or reads the configured model. Model changes are blocked during runs.
+  The LLM panel also provides a selector, disabled during active runs.
+
+addTool(tool): void / removeTool(id): void
+  Register/remove tools while idle. Throws for unknown/duplicate IDs.
+
+setToolEnabled(id, enabled): void
+  Also available through the panel switches. Disabled tools are excluded from
+  subsequent model requests and cannot start execution. An already running tool
+  finishes normally; disabling it does not undo its effects or cancel the run.
+
+getTools(): ToolState[] / getEnabledTools(): ToolState[]
+  Independent display snapshots: id, name, description, enabled, active.
+  Tool execution functions are not exposed in snapshots.
+
+setPlayground(content: Node | null): void
+  Replaces playground content. null clears it. playground exposes its container.
+
+reset(): void
+  Clears idle/completed/failed run presentation. Only available while idle.
+  Preserves tools, enable settings, selected model, and playground.
+  The demo owns resetting its domain state, such as a maze/player position.
+
+destroy(): void
+  Aborts any run and removes the UI. Safe to call repeatedly.
+  All other methods throw/reject after destruction.
+
+No public setters for thinking, responses, agent state, or active tool.
+The example uses deterministic demo model adapters, not live LLMs.

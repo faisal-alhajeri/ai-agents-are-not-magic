@@ -26,13 +26,12 @@
     <h1>See the agent at work.</h1>
     <p class="intro">One model, one agent, a set of tools. Each panel lights up when its part is active.</p>
     <div class="controls">
-      <button id="think">Think</button>
-      <button id="answer">Show response</button>
-      <button id="move">Call move →</button>
+      <button id="run">Run agent</button>
+      <button id="stop">Stop</button>
       <button id="reset">Reset</button>
     </div>
     <div id="anatomy"></div>
-    <p class="hint" style="max-width:none">This example simulates activity. Connect your own agent through the library API.</p>
+    <p class="hint" style="max-width:none">The demo models are deterministic simulations, not live LLMs. The library runs the agent and tools; replace the model adapter to use a real provider.</p>
   </main>
   <script type="module" src="./main.js"></script>
 </body>

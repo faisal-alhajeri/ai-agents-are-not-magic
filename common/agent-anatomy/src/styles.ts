@@ -46,6 +46,10 @@ export const styles = `
 .agent-anatomy .aa-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--aa-border); }
 .agent-anatomy [data-active="true"] > .aa-header .aa-status { color: var(--aa-color); }
 .agent-anatomy [data-active="true"] > .aa-header .aa-status::before { background: var(--aa-color); animation: aa-pulse 1.6s ease-in-out infinite; }
+.agent-anatomy .aa-model-label { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; color: var(--aa-muted); font-size: 12px; }
+.agent-anatomy .aa-model { min-width: 0; width: 100%; padding: 8px; border: 1px solid var(--aa-border); border-radius: 6px; background: var(--aa-surface); color: var(--aa-ink); font: inherit; }
+.agent-anatomy .aa-model:focus-visible { outline: 3px solid var(--aa-llm-color); outline-offset: 2px; }
+.agent-anatomy .aa-model:disabled { opacity: .6; }
 .agent-anatomy .aa-response { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; min-height: 64px; overflow: auto; }
 .agent-anatomy .aa-response:empty::before { content: 'The model’s response will appear here.'; color: var(--aa-muted); }
 .agent-anatomy .aa-message { margin: 0; overflow-wrap: anywhere; }
