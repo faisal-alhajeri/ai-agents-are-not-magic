@@ -1,6 +1,10 @@
 .DEFAULT_GOAL := run
 
 DEMO_PATH := $(filter-out run,$(MAKECMDGOALS))
+DEMO_DIRS := $(dir $(wildcard demos/*/Makefile))
+
+.PHONY: $(DEMO_DIRS)
+$(DEMO_DIRS):
 
 .PHONY: run
 run:
