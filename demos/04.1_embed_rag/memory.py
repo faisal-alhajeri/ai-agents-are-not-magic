@@ -27,8 +27,14 @@ def retrieve_memories(
     database: DBConnection,
     embedding_model: str,
     question: str,
-    limit: int = 3,
+    limit: int = 15,
+    min_similarity: float = 0.2,
 ) -> list[str]:
+    if not -1 <= min_similarity <= 1:
+        raise ValueError("Minimum cosine similarity must be between -1 and 1.")
+    if limit < 1:
+        raise ValueError("Retrieval limit must be at least 1.")
+
     table_name = memory_table_name(embedding_model)
     if table_name not in database.list_tables().tables:
         return []
@@ -36,7 +42,9 @@ def retrieve_memories(
     vector = embed_texts(client, embedding_model, [question])[0]
     table = database.open_table(table_name)
     results = table.search(vector).distance_type("cosine").limit(limit).to_arrow()
-    return results.column("text").to_pylist()
+    texts = results.column("text").to_pylist()
+    distances = results.column("_distance").to_pylist()
+    return [text for text, distance in zip(texts, distances) if 1 - distance >= min_similarity]
 
 
 def save_memories(

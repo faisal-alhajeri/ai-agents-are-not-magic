@@ -1,5 +1,6 @@
 import io
 import json
+import math
 import os
 import tempfile
 import unittest
@@ -59,6 +60,56 @@ class MemoryTests(unittest.TestCase):
         reopened = lancedb.connect(self.directory.name)
         memories = retrieve_memories(self.client, reopened, "embedding", "Which coffee?", limit=1)
         self.assertEqual(memories, ["The user likes coffee"])
+
+    def test_retrieval_filters_unrelated_memories(self) -> None:
+        save_memories(self.client, self.database, "chat", "embedding", [
+            Turn(user="I like coffee and write Python", assistant="Noted")
+        ])
+        memories = retrieve_memories(self.client, self.database, "embedding", "coffee")
+        self.assertEqual(memories, ["The user likes coffee"])
+
+    def test_default_threshold_accepts_name_match_below_point_three(self) -> None:
+        self.extraction = '{"memories": ["The user likes coffee", "The user\'s name is Faisal"]}'
+        save_memories(self.client, self.database, "chat", "embedding", [
+            Turn(user="My name is Faisal and I like coffee", assistant="Noted")
+        ])
+        query_vector = [0.1, 0.2976, math.sqrt(1 - 0.1 ** 2 - 0.2976 ** 2)]
+        with patch("memory.embed_texts", return_value=[query_vector]):
+            memories = retrieve_memories(self.client, self.database, "embedding", "what is my name")
+        self.assertEqual(memories, ["The user's name is Faisal"])
+
+    def test_retrieval_can_return_no_relevant_memories(self) -> None:
+        self.extraction = '{"memories": ["The user likes coffee"]}'
+        save_memories(self.client, self.database, "chat", "embedding", [
+            Turn(user="I like coffee", assistant="Noted")
+        ])
+        memories = retrieve_memories(self.client, self.database, "embedding", "Python")
+        self.assertEqual(memories, [])
+
+    def test_retrieval_defaults_to_at_most_fifteen_relevant_memories(self) -> None:
+        self.extraction = json.dumps({"memories": [f"coffee preference {index}" for index in range(20)]})
+        save_memories(self.client, self.database, "chat", "embedding", [
+            Turn(user="I like coffee", assistant="Noted")
+        ])
+        memories = retrieve_memories(self.client, self.database, "embedding", "coffee")
+        self.assertEqual(len(memories), 15)
+
+    def test_similarity_threshold_can_be_changed(self) -> None:
+        save_memories(self.client, self.database, "chat", "embedding", [
+            Turn(user="I like coffee and write Python", assistant="Noted")
+        ])
+        memories = retrieve_memories(
+            self.client, self.database, "embedding", "coffee", min_similarity=0.0
+        )
+        self.assertEqual(len(memories), 2)
+
+    def test_invalid_retrieval_settings_are_rejected(self) -> None:
+        for threshold in (-1.1, 1.1, float("nan")):
+            with self.subTest(threshold=threshold), self.assertRaises(ValueError):
+                retrieve_memories(self.client, self.database, "embedding", "coffee", min_similarity=threshold)
+        with self.assertRaises(ValueError):
+            retrieve_memories(self.client, self.database, "embedding", "coffee", limit=0)
+        self.assertEqual(self.requests, [])
 
     def test_empty_transcript_makes_no_requests(self) -> None:
         self.assertEqual(save_memories(self.client, self.database, "chat", "embedding", []), 0)
