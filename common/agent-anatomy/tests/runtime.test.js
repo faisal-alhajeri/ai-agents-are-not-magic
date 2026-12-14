@@ -64,7 +64,7 @@ test('cancellation rejects pending generation and blocks late streaming', async 
     emit = onText;
     return new Promise(resolve => { finish = resolve; });
   }, { signal: controller.signal, onText: chunk => text.push(chunk) }));
-  await new Promise(resolve => setImmediate(resolve));
+  while (!emit) await new Promise(resolve => setTimeout(resolve, 5));
   controller.abort();
   await assert.rejects(run, { name: 'AbortError' });
   emit('late');
@@ -87,10 +87,38 @@ test('cancellation reaches a pending tool and clears execution', async () => {
     signal: controller.signal,
     getTools: () => [tool('wait', (_, { signal }) => { toolSignal = signal; return new Promise(() => {}); })],
   }));
-  await new Promise(resolve => setImmediate(resolve));
+  while (!toolSignal) await new Promise(resolve => setTimeout(resolve, 5));
   controller.abort();
   await assert.rejects(run, { name: 'AbortError' });
   assert.equal(toolSignal.aborted, true);
+});
+
+test('activity transitions remain visible for at least 300 ms', async () => {
+  const events = [{ name: 'agent', time: performance.now() }];
+  const record = name => events.push({ name, time: performance.now() });
+  let turn = 0;
+  await runAgent(options(async () => turn++ === 0
+    ? { text: 'Moving', toolCalls: [call('move')] }
+    : { text: 'Done' }, {
+    getTools: () => [tool('move', () => null)],
+    onThinking: () => record('model'),
+    onResponse: () => record('agent'),
+    onTool: id => record(id ? 'tool' : 'agent'),
+  }));
+  record('completed');
+  assert.deepEqual(events.map(event => event.name), ['agent', 'model', 'agent', 'tool', 'agent', 'model', 'agent', 'completed']);
+  for (let index = 1; index < events.length; index++) {
+    assert.ok(events[index].time - events[index - 1].time >= 300, `Transition ${index} was too fast`);
+  }
+});
+
+test('cancellation interrupts the transition delay before generation', async () => {
+  const controller = new AbortController();
+  let called = false;
+  const run = runAgent(options(async () => { called = true; return { text: '' }; }, { signal: controller.signal }));
+  controller.abort();
+  await assert.rejects(run, { name: 'AbortError' });
+  assert.equal(called, false);
 });
 
 test('provider failures and model turn limits reject', async () => {

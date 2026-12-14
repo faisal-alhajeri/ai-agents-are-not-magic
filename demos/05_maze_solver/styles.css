@@ -27,11 +27,6 @@ button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 3px solid var(--water); outline-offset: 3px; }
 .speed { margin-left: auto; font-size: 13px; color: var(--muted); }
 select, input { border: 1px solid var(--line); border-radius: 5px; background: white; padding: 7px; min-width: 0; }
-details { margin-top: 16px; font-size: 13px; }
-summary { width: fit-content; cursor: pointer; color: var(--blue); }
-.settings { display: flex; flex-wrap: wrap; gap: 16px; align-items: start; padding: 16px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: white; }
-.settings label { display: grid; gap: 4px; flex: 1; min-width: min(240px, 100%); }
-.settings p { margin: 0; flex-basis: 100%; color: var(--muted); }
 #status { font-size: 13px; min-height: 22px; margin: 14px 0; overflow-wrap: anywhere; }
 #anatomy .agent-anatomy { --aa-background: #e5edf3; --aa-border: #ccd9e3; --aa-ink: #223649; --aa-muted: #596c7d; }
 .maze-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }

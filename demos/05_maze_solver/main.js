@@ -1,12 +1,13 @@
 import { createAgentAnatomy } from '../../common/agent-anatomy/dist/index.js';
 import { createMaze, move, observe, positionKey } from './maze.js';
-import { createLlmModel, createSearchModel, INSTRUCTIONS } from './models.js';
+import { runDepthFirstSearch } from './search.js';
+
+const INSTRUCTIONS = 'Find the maze exit using the move tool. You see only your current coordinates and open neighboring paths, not the maze map or exit coordinates. Each move returns a new observation. Remember visited coordinates, explore unvisited neighbors, and backtrack from dead ends. Call move once per turn, with up, right, down, or left. Stop when reachedGoal is true. If move is unavailable, explain that it must be enabled. Keep explanations short.';
 
 const controls = {
   run: document.querySelector('#run'), stop: document.querySelector('#stop'),
   reset: document.querySelector('#reset'), newMaze: document.querySelector('#new-maze'),
-  delay: document.querySelector('#delay'), apiKey: document.querySelector('#api-key'),
-  modelId: document.querySelector('#model-id'), status: document.querySelector('#status'),
+  delay: document.querySelector('#delay'), search: document.querySelector('#search'), status: document.querySelector('#status'),
 };
 const world = document.createElement('div');
 world.className = 'maze-world';
@@ -19,11 +20,10 @@ let metrics = emptyMetrics();
 let running = false;
 let startedAt = 0;
 let history = [];
-let runSettings;
+let searchController;
 
 const ui = createAgentAnatomy(document.querySelector('#anatomy'), {
-  models: [createSearchModel(recordDecision), createLlmModel(() => runSettings, recordDecision)],
-  defaultModel: 'search',
+  maxTokens: 300, parallelToolCalls: false, onDecision: recordDecision,
   instructions: INSTRUCTIONS,
   maxTurns: 400,
   playground: world,
@@ -32,22 +32,14 @@ const ui = createAgentAnatomy(document.querySelector('#anatomy'), {
     parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['up', 'right', 'down', 'left'] } }, required: ['direction'], additionalProperties: false },
     async execute(input, { signal }) {
       if (typeof input !== 'object' || input === null || Array.isArray(input) || Object.keys(input).length !== 1 || typeof input.direction !== 'string') throw new Error('Provide exactly one direction.');
-      const next = move(maze, position, input.direction);
-      await delay(Number(controls.delay.value), signal);
-      signal.throwIfAborted();
-      position = next;
-      metrics.moves++;
-      visited.add(positionKey(position));
-      renderMaze();
-      return observe(maze, position);
+      return step(input.direction, signal);
     },
   }],
 });
 
-restoreApiKey();
-controls.apiKey.addEventListener('input', saveApiKey);
-controls.run.addEventListener('click', run);
-controls.stop.addEventListener('click', () => ui.stop());
+controls.search.addEventListener('click', () => run('search'));
+controls.run.addEventListener('click', () => run('llm'));
+controls.stop.addEventListener('click', () => searchController ? searchController.abort() : ui.stop());
 controls.reset.addEventListener('click', reset);
 controls.newMaze.addEventListener('click', () => {
   maze = createMaze(crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -58,26 +50,29 @@ controls.newMaze.addEventListener('click', () => {
 renderMaze();
 renderMetrics();
 
-async function run() {
+async function run(solver) {
   if (running) return;
-  runSettings = { apiKey: controls.apiKey.value.trim(), model: controls.modelId.value.trim() };
-  const solver = ui.getModel();
-  if (solver === 'llm' && (!runSettings.apiKey || !runSettings.model)) {
-    document.querySelector('#llm-settings').open = true;
-    controls.status.textContent = 'Enter an OpenRouter API key and model ID first.';
-    controls.apiKey.focus();
+  if (solver === 'llm' && !ui.checkConnection()) {
+    controls.status.textContent = 'Enter your OpenRouter API key in the LLM panel.';
     return;
   }
   reset();
   setRunning(true);
   startedAt = performance.now();
-  controls.status.textContent = solver === 'search' ? 'Depth-first search is exploring. No LLM or network requests.' : `Running ${runSettings.model}. Each decision may make a paid API request.`;
+  const name = solver === 'search' ? 'Depth-first search' : ui.getModel();
+  controls.status.textContent = solver === 'search' ? 'Depth-first search is exploring. No LLM or network requests.' : `Running ${name}. Each decision may make a paid API request.`;
   const ticker = setInterval(renderMetrics, 100);
   let result = 'Stopped';
   try {
-    await ui.run(JSON.stringify(observe(maze, position)));
+    const initial = observe(maze, position);
+    if (solver === 'search') {
+      searchController = new AbortController();
+      await runDepthFirstSearch(initial, step, recordDecision, searchController.signal);
+    } else {
+      await ui.run(JSON.stringify(initial));
+    }
     result = observe(maze, position).reachedGoal ? 'Solved' : 'Incomplete';
-    controls.status.textContent = result === 'Solved' ? 'Exit reached. Switch the model and solve again to compare on the same maze.' : 'The solver stopped before reaching the exit. Check its response and tool switches.';
+    controls.status.textContent = result === 'Solved' ? 'Exit reached. Run another solver to compare on the same maze.' : 'The solver stopped before reaching the exit. Check its response and tool switches.';
   } catch (error) {
     result = error.name === 'AbortError' ? 'Stopped' : 'Failed';
     controls.status.textContent = result === 'Stopped' ? 'Stopped. You can run again from the start.' : `Run failed: ${error.message}`;
@@ -86,7 +81,8 @@ async function run() {
     metrics.elapsed = performance.now() - startedAt;
     setRunning(false);
     renderMetrics();
-    history.push({ ...metrics, solver: solver === 'search' ? 'Depth-first search' : runSettings.model, result });
+    searchController = null;
+    history.push({ ...metrics, solver: name, result });
     renderHistory();
   }
 }
@@ -156,26 +152,19 @@ function renderHistory() {
 
 function setRunning(value) {
   running = value;
-  for (const control of [controls.run, controls.reset, controls.newMaze, controls.apiKey, controls.modelId, controls.delay]) control.disabled = value;
+  for (const control of [controls.run, controls.reset, controls.newMaze, controls.search, controls.delay]) control.disabled = value;
   controls.stop.disabled = !value;
 }
 
-function restoreApiKey() {
-  try {
-    controls.apiKey.value = localStorage.getItem('maze-solver.openrouter-api-key') ?? '';
-  } catch {
-    controls.status.textContent = 'Browser storage is unavailable. The API key will only last until this page closes.';
-  }
-}
-
-function saveApiKey() {
-  try {
-    const apiKey = controls.apiKey.value.trim();
-    if (apiKey) localStorage.setItem('maze-solver.openrouter-api-key', apiKey);
-    else localStorage.removeItem('maze-solver.openrouter-api-key');
-  } catch {
-    controls.status.textContent = 'Could not save the API key. You can still use it for this session.';
-  }
+async function step(direction, signal) {
+  const next = move(maze, position, direction);
+  await delay(Number(controls.delay.value), signal);
+  signal.throwIfAborted();
+  position = next;
+  metrics.moves++;
+  visited.add(positionKey(position));
+  renderMaze();
+  return observe(maze, position);
 }
 
 function emptyMetrics() {

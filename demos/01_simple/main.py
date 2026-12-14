@@ -15,27 +15,14 @@ def main() -> None:
     model = os.environ.get("OPENROUTER_MODEL", "openai/gpt-4o-mini")
     client = OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
     messages: list[ChatCompletionMessageParam] = [
-        {"role": "system", "content": "You are a helpful assistant."}
+        {"role": "system", "content": "You are a helpful assistant always respond with arabic."}
     ]
-    print(f"Chatting with {model}. Type /quit to exit.")
 
     while True:
-        try:
-            user_input = input("You: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-
-        if not user_input:
-            continue
+        user_input = input("You: ").strip()
 
         messages.append({"role": "user", "content": user_input})
-        try:
-            response = client.chat.completions.create(model=model, messages=messages)
-        except APIError as error:
-            messages.pop()
-            print(f"Request failed: {error}")
-            continue
+        response = client.chat.completions.create(model=model, messages=messages)
 
         reply = response.choices[0].message.content or ""
         messages.append({"role": "assistant", "content": reply})

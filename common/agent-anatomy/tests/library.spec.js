@@ -1,15 +1,62 @@
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('agent-anatomy.openrouter-api-key', 'test-key');
+    window.mockCompletion = async ({ tools, messages }) => {
+      if (!tools.some(tool => tool.id === 'move')) return { text: 'The move tool is disabled.' };
+      const moves = messages.filter(message => message.role === 'tool').length;
+      if (moves === 4) return { text: 'The player reached the goal.' };
+      return { text: 'Moving', toolCalls: [{ id: `move-${moves}`, toolId: 'move', input: { direction: 'right' } }] };
+    };
+    window.fetch = async (url, options) => {
+      if (url === 'https://openrouter.ai/api/v1/models') return Response.json({ data: [{ id: 'openai/gpt-4.1' }] });
+      if (url !== 'https://openrouter.ai/api/v1/chat/completions') throw new Error(`Unexpected URL: ${url}`);
+      const body = JSON.parse(options.body);
+      const result = await window.mockCompletion({
+        ...body, signal: options.signal, tools: (body.tools ?? []).map(tool => ({ id: tool.function.name })),
+      });
+      return Response.json({ choices: [{ message: {
+        content: result.text, tool_calls: result.toolCalls?.map(call => ({ id: call.id, function: { name: call.toolId, arguments: JSON.stringify(call.input) } })),
+      } }] });
+    };
+  });
   await page.goto('/example/');
+});
+
+test('validates model additions, persists them and lets users clear the key', async ({ page }) => {
+  const model = page.locator('.aa-model');
+  await page.getByText('Add model', { exact: true }).click();
+  const input = page.getByLabel('OpenRouter model ID');
+  for (const id of ['depth first', 'fake/model']) {
+    await input.fill(id);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByText(/Model not found/)).toBeVisible();
+    await expect(model.locator('option')).toHaveCount(2);
+  }
+  await input.fill('openai/gpt-4.1');
+  await input.press('Enter');
+  await expect(model).toHaveValue('openai/gpt-4.1');
+  await page.reload();
+  await model.selectOption('openai/gpt-4.1');
+  await page.locator('.aa-key summary').click();
+  const key = page.getByLabel('OpenRouter API key');
+  await key.fill('');
+  await page.getByRole('button', { name: 'Run agent' }).click();
+  await expect(key).toBeFocused();
+  expect(await page.evaluate(() => localStorage.getItem('agent-anatomy.openrouter-api-key'))).toBeNull();
+  await key.fill('replacement');
+  expect(await page.evaluate(() => localStorage.getItem('agent-anatomy.openrouter-api-key'))).toBe('replacement');
 });
 
 test('library runs the model and tools and updates every panel', async ({ page }) => {
   for (const name of ['LLM', 'Agent', 'Tools', 'Playground']) await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Model' }).selectOption('quick');
+  await page.getByRole('combobox', { name: 'Model' }).selectOption('openai/gpt-4.1-mini');
   await page.getByRole('button', { name: 'Run agent' }).click();
   await expect(page.getByRole('combobox', { name: 'Model' })).toBeDisabled();
   await expect(page.getByText('Thinking', { exact: true })).toBeVisible();
+  await expect(page.locator('.aa-agent')).toHaveAttribute('data-active', 'false');
+  await expect(page.locator('.aa-agent .aa-status')).toHaveText('Waiting');
   await expect(page.locator('.aa-tool[data-active="true"]')).toContainText('move');
   await expect(page.locator('.aa-response')).toHaveText('The player reached the goal.', { timeout: 15000 });
   await expect(page.locator('.cell').nth(4)).toHaveAttribute('data-player', 'true');
@@ -34,10 +81,10 @@ test('model selection changes subsequent runs and state setters are not public',
     const { createAgentAnatomy } = await import('/dist/index.js');
     const host = document.createElement('div');
     document.body.append(host);
-    const models = ['a', 'b'].map(id => ({ id, name: id, async generate({ onText }) { onText('stream'); return { text: `<${id}>` }; } }));
-    const ui = createAgentAnatomy(host, { models });
+    window.mockCompletion = ({ model }) => ({ text: model === 'openai/gpt-4o-mini' ? '<a>' : '<b>' });
+    const ui = createAgentAnatomy(host);
     const first = await ui.run('hello');
-    host.querySelector('select').value = 'b';
+    host.querySelector('select').value = 'openai/gpt-4.1-mini';
     host.querySelector('select').dispatchEvent(new Event('change'));
     const second = await ui.run('hello');
     const selected = ui.getModel();
@@ -48,7 +95,7 @@ test('model selection changes subsequent runs and state setters are not public',
     ui.destroy();
     return { first, second, selected, invalid, safe, noSetters };
   });
-  expect(result).toEqual({ first: '<a>', second: '<b>', selected: 'b', invalid: true, safe: true, noSetters: true });
+  expect(result).toEqual({ first: '<a>', second: '<b>', selected: 'openai/gpt-4.1-mini', invalid: true, safe: true, noSetters: true });
 });
 
 test('disabled and unknown tools cannot execute; tool errors return to model', async ({ page }) => {
@@ -58,15 +105,15 @@ test('disabled and unknown tools cannot execute; tool errors return to model', a
     let offered;
     let received;
     let turn = 0;
-    const ui = createAgentAnatomy(document.body, {
-      models: [{ id: 'test', name: 'Test', async generate({ messages, tools }) {
+    window.mockCompletion = ({ messages, tools }) => {
         if (turn++ === 0) {
           offered = tools.map(tool => tool.id);
           return { text: 'Calling', toolCalls: ['disabled', 'unknown', 'broken'].map(toolId => ({ id: toolId, toolId, input: {} })) };
         }
-        received = messages.filter(message => message.role === 'tool');
+        received = messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content));
         return { text: 'Recovered' };
-      } }],
+    };
+    const ui = createAgentAnatomy(document.body, {
       tools: [
         { id: 'disabled', name: 'Disabled', enabled: false, parameters: {}, execute() { executed++; return null; } },
         { id: 'broken', name: 'Broken', parameters: {}, execute() { throw new Error('Tool failed'); } },
@@ -85,29 +132,26 @@ test('disabled and unknown tools cannot execute; tool errors return to model', a
   expect(result.active).toBe(false);
 });
 
-test('stopping releases a pending model and ignores late streaming', async ({ page }) => {
+test('stopping releases a pending model and ignores late responses', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { createAgentAnatomy } = await import('/dist/index.js');
-    let emit;
     let finish;
     let signal;
-    const ui = createAgentAnatomy(document.body, { models: [{ id: 'a', name: 'A', generate(request) {
-      emit = request.onText;
+    const ui = createAgentAnatomy(document.body);
+    window.mockCompletion = request => {
       signal = request.signal;
-      emit('partial');
       return new Promise(resolve => { finish = resolve; });
-    } }] });
+    };
     const run = ui.run('go').catch(error => error.name);
-    await new Promise(resolve => setTimeout(resolve, 0));
+    while (!signal) await new Promise(resolve => setTimeout(resolve, 5));
     let blocked = 0;
-    for (const action of [() => ui.setModel('a'), () => ui.reset(), () => ui.addTool({ id: 'x', name: 'X', parameters: {}, execute: () => null })]) {
+    for (const action of [() => ui.setModel(ui.getModel()), () => ui.reset(), () => ui.addTool({ id: 'x', name: 'X', parameters: {}, execute: () => null })]) {
       try { action(); } catch { blocked++; }
     }
     const concurrent = await ui.run('again').catch(error => error.message);
     ui.stop();
     const error = await run;
     ui.reset();
-    emit('late');
     finish({ text: 'late' });
     await new Promise(resolve => setTimeout(resolve, 0));
     const empty = ui.element.querySelector('.aa-response').textContent === '';
@@ -124,10 +168,11 @@ test('model failures and turn limits clear activity', async ({ page }) => {
     const { createAgentAnatomy } = await import('/dist/index.js');
     const outcomes = [];
     for (const fail of [true, false]) {
-      const ui = createAgentAnatomy(document.body, { maxTurns: 1, models: [{ id: 'a', name: 'A', async generate() {
+      const ui = createAgentAnatomy(document.body, { maxTurns: 1 });
+      window.mockCompletion = () => {
         if (fail) throw new Error('Provider unavailable');
         return { text: '', toolCalls: [{ id: '1', toolId: 'missing', input: {} }] };
-      } }] });
+      };
       const error = await ui.run('go').catch(error => error.message);
       outcomes.push({ error, status: ui.element.querySelector('.aa-agent .aa-status').textContent, thinking: ui.element.querySelector('.aa-llm').dataset.active });
       ui.destroy();
@@ -145,12 +190,12 @@ test('availability changes during a tool affect the next model turn', async ({ p
     let release;
     let turn = 0;
     let offered;
+    window.mockCompletion = ({ tools }) => {
+      if (turn++ === 0) return { text: '', toolCalls: [{ id: '1', toolId: 'wait', input: {} }, { id: '2', toolId: 'wait', input: {} }] };
+      offered = tools;
+      return { text: 'Done' };
+    };
     const ui = createAgentAnatomy(document.body, {
-      models: [{ id: 'a', name: 'A', async generate({ tools }) {
-        if (turn++ === 0) return { text: '', toolCalls: [{ id: '1', toolId: 'wait', input: {} }, { id: '2', toolId: 'wait', input: {} }] };
-        offered = tools;
-        return { text: 'Done' };
-      } }],
       tools: [{ id: 'wait', name: 'Wait', parameters: {}, execute: () => new Promise(resolve => { release = resolve; }) }],
     });
     const run = ui.run('go');
@@ -169,7 +214,8 @@ test('registration, snapshots, playground and lifecycle remain isolated', async 
   await page.addScriptTag({ url: '/dist/agent-anatomy.global.js' });
   expect(await page.evaluate(async () => {
     const { createAgentAnatomy } = window.AgentAnatomy;
-    const options = { models: [{ id: 'a', name: 'A', async generate() { return { text: 'Only A' }; } }] };
+    window.mockCompletion = () => ({ text: 'Only A' });
+    const options = {};
     const a = createAgentAnatomy(document.body, options);
     const b = createAgentAnatomy(document.body, options);
     a.addTool({ id: 'test', name: '<img src=x>', parameters: {}, execute: () => null });
@@ -201,8 +247,8 @@ test('destroy aborts a pending tool without subsequent UI updates', async ({ pag
   expect(await page.evaluate(async () => {
     const { createAgentAnatomy } = await import('/dist/index.js');
     let signal;
+    window.mockCompletion = () => ({ text: '', toolCalls: [{ id: '1', toolId: 'wait', input: {} }] });
     const ui = createAgentAnatomy(document.body, {
-      models: [{ id: 'a', name: 'A', async generate() { return { text: '', toolCalls: [{ id: '1', toolId: 'wait', input: {} }] }; } }],
       tools: [{ id: 'wait', name: 'Wait', parameters: {}, execute(_, context) { signal = context.signal; return new Promise(() => {}); } }],
     });
     const run = ui.run('go').catch(error => error.name);

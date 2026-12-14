@@ -1,15 +1,11 @@
+import { createConversation } from './openrouter.js';
 import { createView } from './view.js';
 import { runAgent } from './runtime.js';
 import type { AgentAnatomy, AgentAnatomyOptions, ToolDefinition, ToolState } from './types.js';
-export type { AgentAnatomy, AgentAnatomyOptions, ToolDefinition, ToolState, ToolInput, ToolCall, JsonValue, AgentMessage, ModelDefinition, ModelRequest, ModelResponse } from './types.js';
+export type { AgentAnatomy, AgentAnatomyOptions, ToolDefinition, ToolState, ToolInput, ToolCall, JsonValue, AgentMessage } from './types.js';
 
-export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOptions): AgentAnatomy {
-  const models = new Map(options.models.map(model => [model.id, model]));
-  if (!models.size || models.size !== options.models.length || options.models.some(model => !model.id.trim() || !model.name.trim())) {
-    throw new Error('Provide models with unique, non-empty IDs and names.');
-  }
-  let modelId = options.defaultModel ?? options.models[0]!.id;
-  if (!models.has(modelId)) throw new Error(`Unknown model: ${modelId}`);
+export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOptions = {}): AgentAnatomy {
+  const conversation = createConversation(options);
   const maxTurns = options.maxTurns ?? 20;
   if (!Number.isInteger(maxTurns) || maxTurns < 1) throw new Error('maxTurns must be a positive integer.');
   const tools = new Map<string, { definition: ToolDefinition; enabled: boolean }>();
@@ -17,31 +13,39 @@ export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOpt
   let destroyed = false;
   let activeTool: string | null = null;
   let controller: AbortController | null = null;
-  const view = createView(target.ownerDocument, (id, enabled) => api.setToolEnabled(id, enabled), id => api.setModel(id));
+  const view = createView(target.ownerDocument, (id, enabled) => api.setToolEnabled(id, enabled));
   const api: AgentAnatomy = {
     element: view.root,
     playground: view.playground,
+    checkConnection() {
+      assertMounted();
+      return view.settings.checkConnection();
+    },
     async run(input) {
       assertMounted();
       if (controller) throw new Error('An agent run is already active.');
       if (!input.trim()) throw new Error('An instruction is required.');
+      if (!api.checkConnection()) throw new Error('Enter your OpenRouter API key in the LLM panel.');
       const run = new AbortController();
       controller = run;
-      view.setRunning(true);
+      view.settings.setRunning(true);
       view.setAgent('working');
       try {
+        const { model, apiKey } = await view.settings.connection(run.signal);
+        run.signal.throwIfAborted();
         const response = await runAgent({
-          model: models.get(modelId)!, input, instructions: options.instructions ?? '', maxTurns, signal: run.signal,
+          model: conversation.begin(model, apiKey), input, maxTurns, signal: run.signal,
           getTools: () => Array.from(tools.values()).filter(tool => tool.enabled).map(tool => tool.definition),
           onThinking() {
             view.response.textContent = '';
             view.setThinking(true);
-            view.setAgent('working', 'Waiting for the model…');
+            view.setAgent('waiting', 'Waiting for the model…');
           },
           onText: chunk => view.response.append(target.ownerDocument.createTextNode(chunk)),
           onResponse(text) {
             view.response.textContent = text;
             view.setThinking(false);
+            view.setAgent('working');
           },
           onTool(id) {
             activeTool = id;
@@ -59,7 +63,7 @@ export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOpt
         activeTool = null;
         if (!destroyed) {
           view.setThinking(false);
-          view.setRunning(false);
+          view.settings.setRunning(false);
           view.renderTools(api.getTools());
         }
       }
@@ -93,13 +97,11 @@ export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOpt
     },
     setModel(id) {
       assertIdle();
-      if (!models.has(id)) throw new Error(`Unknown model: ${id}`);
-      modelId = id;
-      view.selectModel(id);
+      view.settings.setModel(id);
     },
     getModel() {
       assertMounted();
-      return modelId;
+      return view.settings.getModel();
     },
     setPlayground(content) {
       assertMounted();
@@ -107,6 +109,7 @@ export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOpt
     },
     reset() {
       assertIdle();
+      conversation.reset();
       view.response.textContent = '';
       view.setThinking(false);
       view.setAgent('idle');
@@ -118,7 +121,6 @@ export function createAgentAnatomy(target: HTMLElement, options: AgentAnatomyOpt
       view.root.remove();
     },
   };
-  view.renderModels(options.models, modelId);
   view.renderTools(api.getTools());
   if (options.playground) api.setPlayground(options.playground);
   target.append(view.root);

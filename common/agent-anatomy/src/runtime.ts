@@ -18,10 +18,12 @@ export async function runAgent(options: RunOptions): Promise<string> {
   const messages: AgentMessage[] = [];
   if (options.instructions) messages.push({ role: 'system', text: options.instructions });
   messages.push({ role: 'user', text: options.input });
+  await waitForActivity(performance.now(), signal);
   for (let turn = 0; turn < options.maxTurns; turn++) {
     signal.throwIfAborted();
     const available = options.getTools();
     options.onThinking();
+    const thinkingStarted = performance.now();
     let acceptingText = true;
     const response = await abortable(Promise.resolve().then(() => {
       signal.throwIfAborted();
@@ -35,7 +37,9 @@ export async function runAgent(options: RunOptions): Promise<string> {
       });
     }), signal).finally(() => { acceptingText = false; });
     signal.throwIfAborted();
+    await waitForActivity(thinkingStarted, signal);
     options.onResponse(response.text);
+    await waitForActivity(performance.now(), signal);
     const calls = response.toolCalls ?? [];
     messages.push({ role: 'assistant', text: response.text, toolCalls: calls });
     if (!calls.length) return response.text;
@@ -47,6 +51,7 @@ export async function runAgent(options: RunOptions): Promise<string> {
         continue;
       }
       options.onTool(tool.id);
+      const toolStarted = performance.now();
       try {
         const result = await abortable(Promise.resolve().then(() => {
           signal.throwIfAborted();
@@ -58,11 +63,31 @@ export async function runAgent(options: RunOptions): Promise<string> {
         signal.throwIfAborted();
         messages.push({ role: 'tool', callId: call.id, toolId: tool.id, result: error instanceof Error ? error.message : String(error), error: true });
       } finally {
-        if (!signal.aborted) options.onTool(null);
+        if (!signal.aborted) {
+          await waitForActivity(toolStarted, signal);
+          options.onTool(null);
+        }
       }
+      await waitForActivity(performance.now(), signal);
     }
   }
   throw new Error('Agent exceeded the maximum number of model turns.');
+}
+
+function waitForActivity(started: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const remaining = Math.max(0, 300 - (performance.now() - started));
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, Math.ceil(remaining));
+    signal.addEventListener('abort', abort, { once: true });
+  });
 }
 
 function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {

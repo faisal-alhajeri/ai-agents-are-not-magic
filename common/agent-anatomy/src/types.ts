@@ -42,15 +42,15 @@ export interface ModelResponse {
 }
 
 export interface ModelDefinition {
-  readonly id: string;
-  readonly name: string;
   generate(request: ModelRequest): Promise<ModelResponse>;
 }
 
 export interface AgentAnatomyOptions {
-  readonly models: readonly ModelDefinition[];
-  readonly defaultModel?: string;
-  readonly instructions?: string;
+  readonly instructions?: string | (() => string);
+  readonly rememberConversation?: boolean;
+  readonly maxTokens?: number;
+  readonly parallelToolCalls?: boolean;
+  readonly onDecision?: (update: { apiCalls?: number; milliseconds?: number; tokens?: number; cost?: number | null }) => void;
   readonly maxTurns?: number;
   readonly tools?: readonly ToolDefinition[];
   readonly playground?: Node;
@@ -59,6 +59,7 @@ export interface AgentAnatomyOptions {
 export interface AgentAnatomy {
   readonly element: HTMLElement;
   readonly playground: HTMLElement;
+  checkConnection(): boolean;
   run(input: string): Promise<string>;
   stop(): void;
   addTool(tool: ToolDefinition): void;
